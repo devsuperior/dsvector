@@ -16,14 +16,14 @@ import { vectorize } from "./vectorizer.js";
 /**
  * @param {Array<{id:number, file:File, url:string, name:string}>} images
  * @returns {Promise<{
- *   results: Array<{id:number, name:string, downloadName:string, svgUrl:string, bytes:number}>,
- *   skipped: number,
+ *   converted: Array<{id:number, name:string, downloadName:string, svgUrl:string, bytes:number}>,
+ *   skipped: Array<{id:number, reason:string}>,
  *   reason: string,
  * }>}
  */
 export async function convert(images) {
-  const results = [];
-  let skipped = 0;
+  const converted = [];
+  const skipped = [];
   let reason = "";
 
   for (const image of images) {
@@ -34,13 +34,13 @@ export async function convert(images) {
     try {
       pixels = await rasterize(image.url);
     } catch {
-      skipped++;
+      skipped.push({ id: image.id, reason: "format" });
       reason = reason || "format";
       continue;
     }
 
     if (!isLineArt(pixels)) {
-      skipped++;
+      skipped.push({ id: image.id, reason: "notLineArt" });
       reason = reason || "notLineArt";
       continue;
     }
@@ -48,7 +48,7 @@ export async function convert(images) {
     const svg = vectorize(pixels);
     const blob = new Blob([svg], { type: "image/svg+xml" });
 
-    results.push({
+    converted.push({
       id: image.id,
       name: image.name,
       downloadName: toSvgName(image.name),
@@ -57,7 +57,7 @@ export async function convert(images) {
     });
   }
 
-  return { results, skipped, reason };
+  return { converted, skipped, reason };
 }
 
 // Replaces the file extension with ".svg" (e.g. "pig.png" → "pig.svg").

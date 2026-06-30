@@ -59,12 +59,14 @@ async function handleConvert() {
   converting = true;
   status.setConverting(true);
   try {
-    const { results, skipped, reason } = await processor.convert(store.getAll());
-    for (const r of results) {
+    const { converted, skipped, reason } = await processor.convert(store.getAll());
+    for (const r of converted) {
       store.setResult(r.id, { svgUrl: r.svgUrl, bytes: r.bytes });
       grid.showResult(r.id, { svgUrl: r.svgUrl, downloadName: r.downloadName });
+      grid.markStatus(r.id, "converted");
     }
-    status.showNotice(skipped, reason);
+    for (const s of skipped) grid.markStatus(s.id, "skipped");
+    status.showNotice(skipped.length, reason);
   } finally {
     converting = false;
     status.setConverting(false);

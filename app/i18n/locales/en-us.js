@@ -38,7 +38,11 @@ export default {
     "dropzone.description": "or click <strong>Add images</strong> to select from your computer",
 
     "card.remove": "Remove image",
+    "card.removeHint": "Remove",
     "card.download": "Download SVG",
+    "card.converted": "Converted",
+    "card.skipped": "Skipped",
+    "card.skippedHint": "Not a BW line art",
 
     "status.empty": "No images loaded",
     "status.loading": "Loading…",

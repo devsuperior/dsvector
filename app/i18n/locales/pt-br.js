@@ -23,7 +23,11 @@ export default {
     "dropzone.description": "ou clique em <strong>Adicionar imagens</strong> para selecionar do seu computador",
 
     "card.remove": "Remover imagem",
+    "card.removeHint": "Remover",
     "card.download": "Baixar SVG",
+    "card.converted": "Convertida",
+    "card.skipped": "Ignorada",
+    "card.skippedHint": "Não é arte linear PB",
 
     "status.empty": "Nenhuma imagem carregada",
     "status.loading": "Carregando…",

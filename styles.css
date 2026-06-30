@@ -11,6 +11,7 @@
   --primary-hover: #7c7ff5;
   --accent: #22c55e;
   --accent-hover: #34d76b;
+  --danger: #ef4444;
   --radius: 14px;
   --radius-sm: 10px;
   --shadow: 0 8px 30px rgba(0, 0, 0, 0.45);
@@ -401,7 +402,7 @@ body {
   transition: background 0.15s ease;
 }
 .card__remove:hover {
-  background: #ef4444;
+  background: var(--danger);
 }
 .card__download:hover {
   background: var(--accent);
@@ -427,6 +428,41 @@ body {
 .grid.is-busy {
   opacity: 0.6;
   pointer-events: none;
+}
+
+/* Top-right status badge: green check (converted) / red x (skipped). */
+.card__status {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 1;
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: rgba(15, 17, 21, 0.78);
+  backdrop-filter: blur(6px);
+}
+.card__status svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke-width: 2.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.card__status--ok {
+  border: 1px solid var(--accent);
+}
+.card__status--ok svg {
+  stroke: var(--accent);
+}
+.card__status--skipped {
+  border: 1px solid var(--danger);
+}
+.card__status--skipped svg {
+  stroke: var(--danger);
 }
 
 .card__badge {

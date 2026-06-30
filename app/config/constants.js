@@ -30,9 +30,10 @@ export const ACCEPT_ATTR = [
 
 // Vectorization ("Convert" action) — single place to tune detection + tracing.
 export const VECTORIZE = {
-  // Working resolution: cap the long side before analysis/tracing. Smaller =
-  // faster and lighter SVG; large enough to keep thin strokes legible.
-  MAX_WORK_SIDE: 1400,
+  // Working resolution: cap the long side before analysis/tracing. Higher =
+  // more faithful (and heavier/slower); sub-pixel tracing keeps edges smooth
+  // even here, so this mostly governs how much fine detail survives.
+  MAX_WORK_SIDE: 2000,
 
   // --- Line-art detection (luma is 0..255; saturation is 0..1) ---
   // A pixel at/above this luma counts as white background.
@@ -53,11 +54,15 @@ export const VECTORIZE = {
   // Drop contours whose absolute area (px²) is below this (despeckle).
   TURD_AREA: 6,
   // Ramer–Douglas–Peucker tolerance (px): higher = fewer points / lighter SVG.
-  RDP_EPSILON: 1.2,
+  RDP_EPSILON: 0.8,
   // Catmull-Rom tension for Bézier smoothing (1 = standard Catmull-Rom).
   SMOOTH_TENSION: 1,
-  // Decimal places kept on emitted path coordinates (fewer = lighter SVG).
-  COORD_DECIMALS: 1,
+  // Turn angle (degrees) above which a vertex is kept as a sharp corner instead
+  // of being rounded by the smoothing (lower = more corners preserved).
+  CORNER_THRESHOLD_DEG: 72,
+  // Decimal places kept on emitted path coordinates. Sub-pixel tracing benefits
+  // from 2 (preserves the interpolated edge positions).
+  COORD_DECIMALS: 2,
 };
 
 // Memory limits.

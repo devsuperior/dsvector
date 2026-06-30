@@ -2,15 +2,20 @@
    vectorizer — raster → SVG tracer for black-and-white line art.
 
    Clean-room pipeline (no external/GPL tracer code):
-     binarize        luma → 1-bit ink map (Otsu threshold)
-     traceContours   marching squares → closed loops around ink (and holes)
+     buildField      luma grayscale field + Otsu iso-level (the "ink" threshold)
+     traceContours   sub-pixel marching squares → closed loops around ink/holes
      simplify        Ramer–Douglas–Peucker per loop (fewer points)
-     smoothToBezier  closed Catmull-Rom → cubic Bézier (the "suavizado" look)
+     smoothToBezier  corner-aware Catmull-Rom → cubic Bézier
      toSvg           white background + one black even-odd <path>
 
-   Even-odd fill makes nested loops (holes inside strokes) render correctly:
-   a point is ink iff it sits inside an odd number of loops — which mirrors the
-   binary image exactly, since every loop is an ink/background boundary.
+   Sub-pixel tracing: instead of snapping the boundary to pixel-grid midpoints,
+   each marching-squares crossing is interpolated from the real luma either side
+   of the threshold, so anti-aliased edges land at their true position — smoother
+   and more accurate without upscaling.
+
+   Even-odd fill makes nested loops (holes inside strokes) render correctly: a
+   point is ink iff it sits inside an odd number of loops, which mirrors the
+   image exactly since every loop is an ink/background boundary.
 
    Pure functions only; no DOM, no shared state.
    ========================================================================= */
@@ -24,29 +29,39 @@ import { lumaAt } from "./imageRaster.js";
  * @returns {string} self-contained SVG document
  */
 export function vectorize({ width, height, data }) {
-  const ink = binarize(data, width, height);
-  const loops = traceContours(ink, width, height)
+  const iso = inkThreshold(data, width, height);
+  const { field, W, H } = buildField(data, width, height);
+
+  const loops = traceContours(field, W, H, iso, width, height)
     .filter((loop) => Math.abs(signedArea(loop)) >= V.TURD_AREA)
     .map((loop) => smoothToBezier(simplifyClosed(loop, V.RDP_EPSILON)));
+
   return toSvg(loops, width, height);
 }
 
-/* ---- 1. Binarize (Otsu) --------------------------------------------------- */
+/* ---- 1. Threshold (Otsu) + luma field ------------------------------------ */
 
-// Returns a Uint8Array (1 = ink) using an automatic threshold from the luma
-// histogram, clamped to a sane band so off-white scans don't flood with ink.
-function binarize(data, width, height) {
+// Automatic ink/background threshold from the luma histogram, clamped to a sane
+// band so off-white scans don't flood with ink.
+function inkThreshold(data, width, height) {
   const n = width * height;
   const hist = new Uint32Array(256);
   for (let p = 0; p < n; p++) hist[Math.round(lumaAt(data, p * 4))]++;
+  return clamp(otsu(hist, n), V.INK_LUMA, V.WHITE_LUMA - 10);
+}
 
-  const threshold = clamp(otsu(hist, n), V.INK_LUMA, V.WHITE_LUMA - 10);
-
-  const ink = new Uint8Array(n);
-  for (let p = 0; p < n; p++) {
-    ink[p] = lumaAt(data, p * 4) < threshold ? 1 : 0;
+// Continuous luma field padded with a white (255) border so strokes touching
+// the image edge still close into loops. Returned dimensions include the border.
+function buildField(data, width, height) {
+  const W = width + 2;
+  const H = height + 2;
+  const field = new Float32Array(W * H).fill(255);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      field[(y + 1) * W + (x + 1)] = lumaAt(data, (y * width + x) * 4);
+    }
   }
-  return ink;
+  return { field, W, H };
 }
 
 // Otsu's method: the threshold maximizing between-class variance.
@@ -75,11 +90,11 @@ function otsu(hist, total) {
   return best;
 }
 
-/* ---- 2. Trace contours (marching squares) -------------------------------- */
+/* ---- 2. Trace contours (sub-pixel marching squares) ---------------------- */
 
-// Edge midpoints emitted per marching-squares case. Corner bit weights:
-// tl=8, tr=4, br=2, bl=1. Each segment is a pair of edges (T/R/B/L). The two
-// saddle cases (5, 10) are resolved consistently so loops always close.
+// Edge pairs emitted per marching-squares case. Corner bit weights:
+// tl=8, tr=4, br=2, bl=1. The two saddle cases (5, 10) are resolved
+// consistently so loops always close.
 const CASES = [
   [], // 0
   [["B", "L"]], // 1  bl
@@ -99,36 +114,47 @@ const CASES = [
   [], // 15
 ];
 
-// Returns an array of closed loops; each loop is an array of [x,y] points in
-// image coordinates. The bitmap is padded with a 0 border so strokes touching
-// the image edge still produce closed loops.
-function traceContours(ink, width, height) {
-  const W = width + 2;
-  const H = height + 2;
-  const at = (x, y) =>
-    x >= 1 && x <= width && y >= 1 && y <= height ? ink[(y - 1) * width + (x - 1)] : 0;
+// Returns closed loops; each loop is an array of [x,y] points in image
+// coordinates. Crossings are keyed by grid-edge id so the two cells sharing an
+// edge produce the exact same vertex and the segments stitch into loops.
+function traceContours(field, W, H, iso, width, height) {
+  const inside = (x, y) => (field[y * W + x] < iso ? 1 : 0);
 
-  // Half-integer midpoints encode exactly as integers via *2; build a graph of
-  // each midpoint's (exactly two) neighbours, then walk the cycles.
-  const span = 2 * W + 1;
-  const key = (x, y) => Math.round(2 * y) * span + Math.round(2 * x);
-  const neighbours = new Map();
-
-  const link = (ax, ay, bx, by) => {
-    addEdge(neighbours, key(ax, ay), [ax, ay], key(bx, by));
-    addEdge(neighbours, key(bx, by), [bx, by], key(ax, ay));
+  // Interpolated crossing on a horizontal grid edge (x,y)–(x+1,y).
+  const horiz = (x, y) => {
+    const ga = field[y * W + x];
+    const gb = field[y * W + x + 1];
+    return { id: (y * W + x) * 2, pt: [x + crossFrac(ga, gb, iso), y] };
+  };
+  // Interpolated crossing on a vertical grid edge (x,y)–(x,y+1).
+  const vert = (x, y) => {
+    const ga = field[y * W + x];
+    const gb = field[(y + 1) * W + x];
+    return { id: (y * W + x) * 2 + 1, pt: [x, y + crossFrac(ga, gb, iso)] };
+  };
+  const edgeOf = (edge, cx, cy) => {
+    switch (edge) {
+      case "T": return horiz(cx, cy);
+      case "B": return horiz(cx, cy + 1);
+      case "L": return vert(cx, cy);
+      default:  return vert(cx + 1, cy); // "R"
+    }
   };
 
+  const neighbours = new Map();
   for (let cy = 0; cy < H - 1; cy++) {
     for (let cx = 0; cx < W - 1; cx++) {
       const idx =
-        at(cx, cy) * 8 + at(cx + 1, cy) * 4 + at(cx + 1, cy + 1) * 2 + at(cx, cy + 1);
+        inside(cx, cy) * 8 +
+        inside(cx + 1, cy) * 4 +
+        inside(cx + 1, cy + 1) * 2 +
+        inside(cx, cy + 1);
       const segs = CASES[idx];
-      if (segs.length === 0) continue;
-      for (const [e1, e2] of segs) {
-        const [x1, y1] = edgePoint(e1, cx, cy);
-        const [x2, y2] = edgePoint(e2, cx, cy);
-        link(x1, y1, x2, y2);
+      for (let s = 0; s < segs.length; s++) {
+        const a = edgeOf(segs[s][0], cx, cy);
+        const b = edgeOf(segs[s][1], cx, cy);
+        addEdge(neighbours, a.id, a.pt, b.id);
+        addEdge(neighbours, b.id, b.pt, a.id);
       }
     }
   }
@@ -136,13 +162,10 @@ function traceContours(ink, width, height) {
   return walkLoops(neighbours, width, height);
 }
 
-function edgePoint(edge, cx, cy) {
-  switch (edge) {
-    case "T": return [cx + 0.5, cy];
-    case "R": return [cx + 1, cy + 0.5];
-    case "B": return [cx + 0.5, cy + 1];
-    default:  return [cx, cy + 0.5]; // "L"
-  }
+// Fraction along an edge where the field crosses the iso-level (sub-pixel).
+function crossFrac(ga, gb, iso) {
+  if (ga === gb) return 0.5;
+  return clamp((iso - ga) / (gb - ga), 0, 1);
 }
 
 function addEdge(map, k, pt, nk) {
@@ -154,7 +177,7 @@ function addEdge(map, k, pt, nk) {
   node.links.push(nk);
 }
 
-// Every midpoint has degree exactly 2, so the graph is a set of simple cycles.
+// Every crossing has degree exactly 2, so the graph is a set of simple cycles.
 // Walk each cycle once, always stepping to the link that isn't where we came from.
 function walkLoops(neighbours, width, height) {
   const loops = [];
@@ -170,8 +193,8 @@ function walkLoops(neighbours, width, height) {
     while (curKey !== undefined && !visited.has(curKey)) {
       visited.add(curKey);
       const node = neighbours.get(curKey);
-      // Shift the padding offset back to image coordinates and clamp the half-
-      // pixel border overshoot into the viewBox.
+      // Shift the padding offset back to image coordinates; clamp the half-pixel
+      // border overshoot into the viewBox.
       loop.push([
         clamp(node.pt[0] - 1, 0, width),
         clamp(node.pt[1] - 1, 0, height),
@@ -251,28 +274,56 @@ function perpDist(p, a, b) {
   return Math.abs(dx * (a[1] - p[1]) - dy * (a[0] - p[0])) / len;
 }
 
-/* ---- 4. Smooth (closed Catmull-Rom → cubic Bézier) ----------------------- */
+/* ---- 4. Smooth (corner-aware closed Catmull-Rom → cubic Bézier) ----------- */
 
-// Converts a closed ring of points into an array of cubic-Bézier segments,
-// each { c1:[x,y], c2:[x,y], end:[x,y] }, starting and ending at points[0].
+// Converts a closed ring into cubic-Bézier segments. Smooth vertices get the
+// usual Catmull-Rom tangent; sharp turns (> CORNER_THRESHOLD_DEG) get a zero
+// tangent so the curve keeps a crisp corner there instead of rounding it.
 function smoothToBezier(points) {
   const n = points.length;
   if (n < 3) return { start: points[0], segments: [] };
 
   const k = V.SMOOTH_TENSION / 6;
-  const segments = [];
+  const cornerCos = Math.cos((V.CORNER_THRESHOLD_DEG * Math.PI) / 180);
+
+  // Per-vertex tangent (zeroed at corners).
+  const tan = new Array(n);
   for (let i = 0; i < n; i++) {
     const p0 = points[(i - 1 + n) % n];
     const p1 = points[i];
     const p2 = points[(i + 1) % n];
-    const p3 = points[(i + 2) % n];
+    tan[i] = isCorner(p0, p1, p2, cornerCos)
+      ? [0, 0]
+      : [(p2[0] - p0[0]) * k, (p2[1] - p0[1]) * k];
+  }
+
+  const segments = [];
+  for (let i = 0; i < n; i++) {
+    const a = points[i];
+    const b = points[(i + 1) % n];
+    const ta = tan[i];
+    const tb = tan[(i + 1) % n];
     segments.push({
-      c1: [p1[0] + (p2[0] - p0[0]) * k, p1[1] + (p2[1] - p0[1]) * k],
-      c2: [p2[0] - (p3[0] - p1[0]) * k, p2[1] - (p3[1] - p1[1]) * k],
-      end: p2,
+      c1: [a[0] + ta[0], a[1] + ta[1]],
+      c2: [b[0] - tb[0], b[1] - tb[1]],
+      end: b,
     });
   }
   return { start: points[0], segments };
+}
+
+// A vertex is a corner when the path direction turns by more than the
+// threshold (i.e. the incoming/outgoing edges are far from collinear).
+function isCorner(p0, p1, p2, cornerCos) {
+  const ux = p1[0] - p0[0];
+  const uy = p1[1] - p0[1];
+  const vx = p2[0] - p1[0];
+  const vy = p2[1] - p1[1];
+  const lu = Math.hypot(ux, uy);
+  const lv = Math.hypot(vx, vy);
+  if (lu === 0 || lv === 0) return false;
+  // cos of the turn angle; below cornerCos means a sharper turn than allowed.
+  return (ux * vx + uy * vy) / (lu * lv) < cornerCos;
 }
 
 /* ---- 5. Emit SVG --------------------------------------------------------- */
