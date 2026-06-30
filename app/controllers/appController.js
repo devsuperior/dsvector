@@ -51,8 +51,25 @@ function handleClear() {
   syncStatus();
 }
 
+let converting = false;
+
 async function handleConvert() {
-  await processor.convert(store.getAll());
+  if (converting || loader.isLoading() || store.isEmpty()) return;
+
+  converting = true;
+  status.setConverting(true);
+  try {
+    const { results, skipped, reason } = await processor.convert(store.getAll());
+    for (const r of results) {
+      store.setResult(r.id, { svgUrl: r.svgUrl, bytes: r.bytes });
+      grid.showResult(r.id, { svgUrl: r.svgUrl, downloadName: r.downloadName });
+    }
+    status.showNotice(skipped, reason);
+  } finally {
+    converting = false;
+    status.setConverting(false);
+    syncStatus();
+  }
 }
 
 // Wires drag & drop on the dropzone.

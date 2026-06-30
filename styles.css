@@ -380,7 +380,14 @@ body {
   text-overflow: ellipsis;
 }
 
-.card__remove {
+.card__actions {
+  flex-shrink: 0;
+  display: flex;
+  gap: 6px;
+}
+
+.card__remove,
+.card__download {
   flex-shrink: 0;
   width: 26px;
   height: 26px;
@@ -396,13 +403,30 @@ body {
 .card__remove:hover {
   background: #ef4444;
 }
-.card__remove svg {
+.card__download:hover {
+  background: var(--accent);
+}
+.card__remove svg,
+.card__download svg {
   width: 14px;
   height: 14px;
   fill: none;
   stroke: currentColor;
   stroke-width: 2.2;
   stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* Converted cards: accent ring + white art area instead of black letterbox. */
+.card--converted {
+  border-color: var(--accent);
+  background: #fff;
+}
+
+/* Busy state while the batch is vectorized. */
+.grid.is-busy {
+  opacity: 0.6;
+  pointer-events: none;
 }
 
 .card__badge {

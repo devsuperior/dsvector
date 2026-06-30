@@ -19,22 +19,44 @@ export function add(entry) {
   return item;
 }
 
-// Removes by id, releasing the object URL. Returns true when removed.
+// Attaches a conversion result (SVG object URL) to an image, revoking any
+// previous result. Keeps the URL lifecycle centralized here. Returns the item.
+export function setResult(id, { svgUrl, bytes }) {
+  const item = images.find((img) => img.id === id);
+  if (!item) return null;
+
+  if (item.svgUrl) {
+    URL.revokeObjectURL(item.svgUrl);
+    usedBytes -= item.svgBytes || 0;
+  }
+  item.svgUrl = svgUrl;
+  item.svgBytes = bytes || 0;
+  usedBytes += item.svgBytes;
+  return item;
+}
+
+// Removes by id, releasing the object URL(s). Returns true when removed.
 export function remove(id) {
   const index = images.findIndex((img) => img.id === id);
   if (index === -1) return false;
 
-  URL.revokeObjectURL(images[index].url);
-  usedBytes -= images[index].bytes || 0;
+  releaseUrls(images[index]);
+  usedBytes -= (images[index].bytes || 0) + (images[index].svgBytes || 0);
   images.splice(index, 1);
   return true;
 }
 
 // Removes all images, releasing every object URL.
 export function clear() {
-  for (const img of images) URL.revokeObjectURL(img.url);
+  for (const img of images) releaseUrls(img);
   images.length = 0;
   usedBytes = 0;
+}
+
+// Releases the raster URL and, when present, the SVG result URL.
+function releaseUrls(img) {
+  URL.revokeObjectURL(img.url);
+  if (img.svgUrl) URL.revokeObjectURL(img.svgUrl);
 }
 
 // Checks whether a new footprint would exceed the given budget.

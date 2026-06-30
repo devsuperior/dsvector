@@ -32,6 +32,16 @@ export function setBusy(busy) {
   if (busy) els.counter.textContent = t("status.loading");
 }
 
+// "Converting" state: locks the toolbar while images are vectorized. The
+// controller calls refresh() afterwards, which restores the button states.
+export function setConverting(busy) {
+  els.addBtn.disabled = busy;
+  els.convertBtn.disabled = busy;
+  els.clearBtn.disabled = busy;
+  els.grid.classList.toggle("is-busy", busy);
+  if (busy) els.counter.textContent = t("status.converting");
+}
+
 // Records and renders the skipped-images notice.
 export function showNotice(skipped, reason) {
   lastNotice = { skipped, reason };

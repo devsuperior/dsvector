@@ -23,9 +23,11 @@ export default {
     "dropzone.description": "ou clique em <strong>Adicionar imagens</strong> para selecionar do seu computador",
 
     "card.remove": "Remover imagem",
+    "card.download": "Baixar SVG",
 
     "status.empty": "Nenhuma imagem carregada",
     "status.loading": "Carregando…",
+    "status.converting": "Convertendo…",
     "status.count.one": "{count} imagem carregada",
     "status.count.other": "{count} imagens carregadas",
 
@@ -34,6 +36,7 @@ export default {
     "reason.memory": "limite de memória atingido",
     "reason.format": "formato não suportado pelo navegador",
     "reason.size": "arquivo grande demais",
+    "reason.notLineArt": "não é um desenho de traços em preto e branco",
     "reason.generic": "limite atingido",
 
     "lang.switch": "Mudar idioma",

@@ -38,9 +38,11 @@ export default {
     "dropzone.description": "or click <strong>Add images</strong> to select from your computer",
 
     "card.remove": "Remove image",
+    "card.download": "Download SVG",
 
     "status.empty": "No images loaded",
     "status.loading": "Loading…",
+    "status.converting": "Converting…",
     "status.count.one": "{count} image loaded",
     "status.count.other": "{count} images loaded",
 
@@ -49,6 +51,7 @@ export default {
     "reason.memory": "memory limit reached",
     "reason.format": "format not supported by the browser",
     "reason.size": "file too large",
+    "reason.notLineArt": "not black-and-white line art",
     "reason.generic": "limit reached",
 
     "lang.switch": "Change language",
